@@ -26,24 +26,34 @@ function computeMonthlyPayment(principal, monthlyRate, months) {
   return principal * ((monthlyRate * pow) / (pow - 1));
 }
 
+// Lender-style schedule. All money is tracked as integer cents so every row
+// reconciles exactly: payment = interest + principal, and
+// previous balance - principal = new balance. Interest is rounded to the
+// cent each month, and the final payment absorbs any leftover so the loan
+// ends at exactly $0.00.
 function buildSchedule(principal, monthlyRate, months, monthlyPayment) {
-  let balance = principal;
+  const paymentCents = Math.round(monthlyPayment * 100);
+  let balanceCents = Math.round(principal * 100);
   const rows = [];
 
-  for (let month = 1; month <= months; month++) {
-    const interest = balance * monthlyRate;
-    const principalPaid = monthlyPayment - interest;
-    balance -= principalPaid;
-    if (balance < 0) balance = 0;
+  for (let month = 1; month <= months && balanceCents > 0; month++) {
+    const interestCents = Math.round(balanceCents * monthlyRate);
+    let principalCents = paymentCents - interestCents;
+
+    // Last month (or overpayment): pay off exactly what's left.
+    if (month === months || principalCents > balanceCents) {
+      principalCents = balanceCents;
+    }
+
+    balanceCents -= principalCents;
 
     rows.push({
       month,
-      interest: roundToCents(interest),
-      principalPaid: roundToCents(principalPaid),
-      balance: roundToCents(balance),
+      payment: (interestCents + principalCents) / 100,
+      interest: interestCents / 100,
+      principalPaid: principalCents / 100,
+      balance: balanceCents / 100,
     });
-
-    if (balance === 0) break;
   }
 
   return rows;
@@ -78,6 +88,7 @@ function renderResults(monthlyPayment, months, rows) {
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>${r.month}</td>
+      <td>${formatCurrency(r.payment)}</td>
       <td>${formatCurrency(r.interest)}</td>
       <td>${formatCurrency(r.principalPaid)}</td>
       <td>${formatCurrency(r.balance)}</td>
@@ -90,12 +101,13 @@ function renderResults(monthlyPayment, months, rows) {
 }
 
 function toCsv(rows) {
-  const header = ["Month", "Interest Paid", "Principal Paid", "Remaining Balance"];
+  const header = ["Month", "Payment", "Interest Paid", "Principal Paid", "Remaining Balance"];
   const lines = [header.join(",")];
   for (const r of rows) {
     lines.push(
       [
         r.month,
+        r.payment.toFixed(2),
         r.interest.toFixed(2),
         r.principalPaid.toFixed(2),
         r.balance.toFixed(2),
@@ -214,4 +226,3 @@ function main() {
 }
 
 document.addEventListener("DOMContentLoaded", main);
-
